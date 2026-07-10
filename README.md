@@ -30,20 +30,6 @@ Designed for seamless, robust, and zero-loss sales operations, this tool handles
 
 ---
 
-## ⚙️ Environment Variables
-
-Copy the example configuration to your environment and insert your credentials:
-
-```bash
-# .env
-GEMINI_API_KEY="your-google-gemini-key"
-APP_URL="https://your-domain.com"
-```
-
-*Note: In Google AI Studio Build, `GEMINI_API_KEY` is securely injected and managed via the **Secrets panel** under your user profile settings.*
-
----
-
 ## 🏃 Local Development
 
 1.  **Install dependencies**:
