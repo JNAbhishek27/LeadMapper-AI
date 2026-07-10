@@ -73,6 +73,38 @@ async function callGroq(apiKey: string, prompt: string, schemaInstruction: strin
 const app = express();
 const PORT = 3000;
 
+// Vercel Serverless Routing Fix
+app.use((req, res, next) => {
+  const forwardedPath = req.headers["x-vercel-forwarded-path"] as string | undefined;
+  const forwardedUrl = req.headers["x-forwarded-url"] as string | undefined;
+
+  if (forwardedPath) {
+    req.url = forwardedPath;
+  } else if (forwardedUrl) {
+    let cleanUrl = forwardedUrl;
+    if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+      try {
+        const parsed = new URL(cleanUrl);
+        cleanUrl = parsed.pathname + parsed.search;
+      } catch (e) {
+        // Fallback
+      }
+    }
+    req.url = cleanUrl;
+  }
+
+  // Fallback: If req.url is still Vercel's target serverless function route (/api/index.ts),
+  // extract from other headers or allow it to be routed properly.
+  if (req.url.startsWith("/api/index.ts") || req.url.startsWith("/api/index.js") || req.url === "/api/index" || req.url === "/api") {
+    const suffix = req.url.substring(13);
+    if (suffix.startsWith("/")) {
+      req.url = suffix;
+    }
+  }
+
+  next();
+});
+
 // Middleware
 app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: true, limit: "20mb" }));
@@ -367,7 +399,7 @@ function getClientKey(req: express.Request): string | undefined {
 }
 
 // API: Health check
-app.get("/api/health", (req, res) => {
+app.get(["/api/health", "/health"], (req, res) => {
   const clientKey = getClientKey(req);
   const hasKey = !!process.env.GEMINI_API_KEY || (!!clientKey && clientKey.trim().length > 10);
   const provider = (!!clientKey && clientKey.trim().startsWith("gsk_")) ? "Groq" : "Gemini";
@@ -375,7 +407,7 @@ app.get("/api/health", (req, res) => {
 });
 
 // API: Map CSV headers to LeadMapper AI CRM fields
-app.post("/api/analyze-headers", async (req, res) => {
+app.post(["/api/analyze-headers", "/analyze-headers"], async (req, res) => {
   const { headers, sampleRows } = req.body;
 
   if (!headers || !Array.isArray(headers)) {
@@ -540,7 +572,7 @@ IMPORTANT CLUES:
 });
 
 // API: Clean, standardize, and enrich parsed leads
-app.post("/api/clean-and-enrich", async (req, res) => {
+app.post(["/api/clean-and-enrich", "/clean-and-enrich"], async (req, res) => {
   const { leads } = req.body;
 
   if (!leads || !Array.isArray(leads)) {
