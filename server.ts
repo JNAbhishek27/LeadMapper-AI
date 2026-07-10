@@ -11,8 +11,8 @@ dotenv.config();
 let aiClient: GoogleGenAI | null = null;
 let lastUsedKey: string | undefined = undefined;
 
-function getGemini(): GoogleGenAI | null {
-  const key = process.env.GEMINI_API_KEY;
+function getGemini(customKey?: string): GoogleGenAI | null {
+  const key = customKey || process.env.GEMINI_API_KEY;
   if (!key) {
     return null;
   }
@@ -309,7 +309,8 @@ function localCleanAndEnrich(leads: any[]): any {
 
 // API: Health check
 app.get("/api/health", (req, res) => {
-  const hasKey = !!process.env.GEMINI_API_KEY;
+  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const hasKey = !!process.env.GEMINI_API_KEY || (!!clientKey && clientKey.trim().length > 10);
   res.json({ status: "ok", aiEnabled: hasKey });
 });
 
@@ -321,7 +322,8 @@ app.post("/api/analyze-headers", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid headers list" });
   }
 
-  const ai = getGemini();
+  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const ai = getGemini(clientKey);
   // Fallback if apiKey is not provided
   if (!ai) {
     console.log("No GEMINI_API_KEY provided. Running offline header analysis fallback.");
@@ -425,7 +427,8 @@ app.post("/api/clean-and-enrich", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid leads array" });
   }
 
-  const ai = getGemini();
+  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const ai = getGemini(clientKey);
   // Fallback if apiKey is not provided
   if (!ai) {
     console.log("No GEMINI_API_KEY provided. Running offline data cleansing fallback.");

@@ -337,9 +337,17 @@ export default function PreviewStep({ headers, rows, mappings, onImportFinalized
     setCleansing(true);
     setCleansingNotice("Consulting Gemini AI to standardise and enrich your leads list...");
     try {
+      const savedKey = localStorage.getItem("user_gemini_api_key") || "";
+      const customHeaders: Record<string, string> = {
+        "Content-Type": "application/json"
+      };
+      if (savedKey) {
+        customHeaders["x-gemini-key"] = savedKey;
+      }
+
       const response = await fetch("/api/clean-and-enrich", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: customHeaders,
         body: JSON.stringify({ leads }),
       });
 

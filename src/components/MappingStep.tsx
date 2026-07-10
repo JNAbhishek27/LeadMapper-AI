@@ -23,9 +23,17 @@ export default function MappingStep({ headers, sampleRows, fileName, onMappingCo
       setLoading(true);
       setError(null);
       try {
+        const savedKey = localStorage.getItem("user_gemini_api_key") || "";
+        const customHeaders: Record<string, string> = {
+          "Content-Type": "application/json"
+        };
+        if (savedKey) {
+          customHeaders["x-gemini-key"] = savedKey;
+        }
+
         const response = await fetch("/api/analyze-headers", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: customHeaders,
           body: JSON.stringify({
             headers,
             sampleRows: sampleRows.slice(0, 5), // Send first 5 rows as representation
