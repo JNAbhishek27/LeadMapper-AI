@@ -2,9 +2,10 @@ import { useState, useEffect } from "react";
 import { Database, Sparkles, CheckCircle2, AlertCircle, Key, Eye, EyeOff, Check, Trash2 } from "lucide-react";
 
 export default function Header() {
-  const [apiStatus, setApiStatus] = useState<{ checked: boolean; active: boolean }>({
+  const [apiStatus, setApiStatus] = useState<{ checked: boolean; active: boolean; provider?: string }>({
     checked: false,
     active: false,
+    provider: "Gemini",
   });
   const [customKey, setCustomKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -27,10 +28,10 @@ export default function Header() {
     })
       .then((res) => res.json())
       .then((data) => {
-        setApiStatus({ checked: true, active: !!data.aiEnabled });
+        setApiStatus({ checked: true, active: !!data.aiEnabled, provider: data.provider || "Gemini" });
       })
       .catch(() => {
-        setApiStatus({ checked: true, active: false });
+        setApiStatus({ checked: true, active: false, provider: "Gemini" });
       })
       .finally(() => {
         setIsTesting(false);
@@ -102,16 +103,16 @@ export default function Header() {
           <div className="flex items-center gap-2 bg-slate-50/80 border border-slate-200/60 rounded-xl p-1 px-2.5 shadow-xs">
             <div className="flex items-center gap-1 text-slate-400">
               <Key className="h-3.5 w-3.5" />
-              <span className="text-[11px] font-medium hidden lg:inline">Gemini Key:</span>
+              <span className="text-[11px] font-medium hidden lg:inline">AI Key (Gemini/Groq):</span>
             </div>
             
             <div className="relative flex items-center">
               <input
                 type={showKey ? "text" : "password"}
-                placeholder="Enter AI key..."
+                placeholder="Enter AI key (gsk_ or AIza)..."
                 value={customKey}
                 onChange={(e) => setCustomKey(e.target.value)}
-                className="w-36 md:w-44 px-2 py-1 pr-7 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white shadow-inner font-mono text-[11px]"
+                className="w-36 md:w-48 px-2 py-1 pr-7 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white shadow-inner font-mono text-[11px]"
               />
               <button
                 type="button"
@@ -158,7 +159,7 @@ export default function Header() {
               <span className={`relative inline-flex rounded-full h-2 w-2 ${apiStatus.active ? "bg-emerald-500" : "bg-amber-500"}`}></span>
             </span>
             <span className="font-semibold text-slate-700 font-sans text-[11px]">
-              {!apiStatus.checked ? "Connecting..." : apiStatus.active ? "Gemini AI Active" : "AI Offline"}
+              {!apiStatus.checked ? "Connecting..." : apiStatus.active ? `${apiStatus.provider} AI Active` : "AI Offline"}
             </span>
             {apiStatus.checked && (
               apiStatus.active ? (

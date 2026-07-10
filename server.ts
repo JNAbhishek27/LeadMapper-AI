@@ -13,7 +13,7 @@ let lastUsedKey: string | undefined = undefined;
 
 function getGemini(customKey?: string): GoogleGenAI | null {
   const key = customKey || process.env.GEMINI_API_KEY;
-  if (!key) {
+  if (!key || key.trim().startsWith("gsk_")) {
     return null;
   }
   if (!aiClient || lastUsedKey !== key) {
@@ -28,6 +28,47 @@ function getGemini(customKey?: string): GoogleGenAI | null {
     });
   }
   return aiClient;
+}
+
+async function callGroq(apiKey: string, prompt: string, schemaInstruction: string): Promise<any> {
+  const model = "llama-3.3-70b-versatile";
+  const url = "https://api.groq.com/openai/v1/chat/completions";
+
+  const fullPrompt = `${prompt}\n\nIMPORTANT: Your response must be a valid JSON object matching this schema structure:\n${schemaInstruction}\n\nReturn ONLY the JSON. Do not include markdown formatting or backticks around it.`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        {
+          role: "system",
+          content: "You are an expert CRM assistant that always outputs strict, valid JSON matching the requested schema."
+        },
+        {
+          role: "user",
+          content: fullPrompt
+        }
+      ],
+      response_format: {
+        type: "json_object"
+      },
+      temperature: 0.1
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Groq API returned error: ${response.status} - ${errText}`);
+  }
+
+  const data = await response.json();
+  const text = data.choices?.[0]?.message?.content || "{}";
+  return JSON.parse(text);
 }
 
 const app = express();
@@ -311,7 +352,8 @@ function localCleanAndEnrich(leads: any[]): any {
 app.get("/api/health", (req, res) => {
   const clientKey = req.headers["x-gemini-key"] as string | undefined;
   const hasKey = !!process.env.GEMINI_API_KEY || (!!clientKey && clientKey.trim().length > 10);
-  res.json({ status: "ok", aiEnabled: hasKey });
+  const provider = (!!clientKey && clientKey.trim().startsWith("gsk_")) ? "Groq" : "Gemini";
+  res.json({ status: "ok", aiEnabled: hasKey, provider });
 });
 
 // API: Map CSV headers to LeadMapper AI CRM fields
@@ -323,6 +365,66 @@ app.post("/api/analyze-headers", async (req, res) => {
   }
 
   const clientKey = req.headers["x-gemini-key"] as string | undefined;
+
+  // Groq integration
+  if (clientKey && clientKey.trim().startsWith("gsk_")) {
+    try {
+      const sampleString = JSON.stringify(sampleRows || [], null, 2);
+      const prompt = `
+You are an expert CRM Integration assistant for LeadMapper AI CRM.
+We have received a CSV file upload with the following headers:
+${JSON.stringify(headers)}
+
+Here is a sample of the actual data rows from this CSV:
+${sampleString}
+
+Your task is to analyze these headers and the sample data values to intelligently map them to the following LeadMapper AI CRM target fields:
+
+- created_at: Lead creation date (e.g. 2026-05-13 14:20:48)
+- name: Full name of the lead (e.g. John Doe)
+- email: Primary email of the lead
+- country_code: International dial country code (e.g. +91, +1)
+- mobile_without_country_code: Mobile number without country code
+- company: Company name / organization
+- city: City (e.g. Mumbai, Bangalore)
+- state: State (e.g. Maharashtra, Karnataka)
+- country: Country (e.g. India)
+- lead_owner: Email/username of the CRM lead owner
+- crm_status: Current CRM status of the lead (e.g. GOOD_LEAD_FOLLOW_UP, DID_NOT_CONNECT, BAD_LEAD, SALE_DONE)
+- crm_note: Conversation notes, notes/remarks, or status notes
+- data_source: Source of the lead
+- possession_time: Property possession time
+- description: Additional descriptions, message or background details
+
+For each target field, determine if any of the uploaded CSV columns is a match.
+If a CSV column matches a target field, return that CSV column name in 'csvColumn' along with a 'confidence' score (0 to 100) and a brief 'reasoning' why it fits.
+If no CSV column is a suitable match for a target field, set 'csvColumn' to empty string ("").
+
+IMPORTANT CLUES:
+1. Look at the sample values! If a column is named "Col A" or "Header1" but the values are "alex@company.com", it's clearly the 'email' field!
+2. Be highly permissive. For example, "Ph. Number", "Mobile", "Cellular", "Tel", "Contact" often mean 'mobile_without_country_code'. "Remarks", "Comments", "Notes" often mean 'crm_note'.
+`;
+
+      const schemaInstruction = `{
+  "mappings": [
+    {
+      "targetField": "The name of the LeadMapper AI target CRM field.",
+      "csvColumn": "The CSV column header that matches. Return empty string if no match found.",
+      "confidence": 85, // integer 0-100
+      "reasoning": "Short explanation of why this mapping was selected."
+    }
+  ]
+}`;
+
+      const mappingResult = await callGroq(clientKey.trim(), prompt, schemaInstruction);
+      return res.json(mappingResult);
+    } catch (error: any) {
+      console.error("Error analyzing headers with Groq. Running fallback:", error);
+      const mappingResult = localAnalyzeHeaders(headers, sampleRows || []);
+      return res.json({ ...mappingResult, fallbackUsed: true, errorNotice: error.message || "Groq service high demand" });
+    }
+  }
+
   const ai = getGemini(clientKey);
   // Fallback if apiKey is not provided
   if (!ai) {
@@ -428,6 +530,105 @@ app.post("/api/clean-and-enrich", async (req, res) => {
   }
 
   const clientKey = req.headers["x-gemini-key"] as string | undefined;
+
+  // Groq integration
+  if (clientKey && clientKey.trim().startsWith("gsk_")) {
+    try {
+      const leadsToProcess = leads.slice(0, 100);
+      const prompt = `
+You are an expert CRM Data Cleansing Agent.
+You are given a list of parsed leads mapped from an uploaded CSV.
+Each lead has a 'mappedData' object which contains fields: created_at, name, email, country_code, mobile_without_country_code, company, city, state, country, lead_owner, crm_status, crm_note, data_source, possession_time, description.
+
+Your objective is to clean, standardize, and enrich these leads following these strict instructions:
+
+1. **Allowed CRM Status Values**:
+   - Only use one of: "GOOD_LEAD_FOLLOW_UP", "DID_NOT_CONNECT", "BAD_LEAD", "SALE_DONE".
+   - If 'crm_status' is anything else, map it to the closest fit or default to "GOOD_LEAD_FOLLOW_UP".
+
+2. **Allowed Data Source Values**:
+   - Only use one of: "leads_on_demand", "meridian_tower", "eden_park", "varah_swamy", "sarjapur_plots".
+   - If none match confidently, leave 'data_source' blank (""). Do NOT use "CSV Import" as default.
+
+3. **Date Format**:
+   - Ensure 'created_at' is convertible using JavaScript: new Date(created_at) must return a valid date.
+   - Format 'created_at' as: "YYYY-MM-DD HH:MM:SS" (e.g. "2026-05-13 14:20:48").
+   - If 'created_at' is missing, set to current timestamp format "YYYY-MM-DD HH:MM:SS" (e.g., "2026-05-13 14:20:48").
+
+4. **CRM Notes Usage**:
+   - Use 'crm_note' for remarks, follow-up notes, additional comments, extra phone numbers, extra email addresses, and any useful information that doesn't fit another field.
+
+5. **Multiple Emails or Mobile Numbers**:
+   - If multiple email addresses exist, use the first email for 'email', and append remaining emails into 'crm_note'.
+   - If multiple mobile numbers exist, use the first mobile number for 'mobile_without_country_code', and append remaining numbers into 'crm_note'.
+
+6. **CSV Compatibility**:
+   - Each record must remain a single CSV row. Avoid introducing unintended raw line breaks inside fields (like 'crm_note' or 'description'). If line breaks are necessary, represent/escape them as "\\n" (backslash and 'n' literal characters) so the output string does not span multiple physical lines.
+
+7. **Skip Invalid Records**:
+   - If a record contains NEITHER email nor mobile number, set its 'isSkipped' property to true, and add a validation error with severity 'error' to 'validationErrors'.
+
+8. **Name Standardizing & Defaulting**:
+   - Standardize Capitalization for 'name' (e.g., "jOhn dOe" -> "John Doe", "SARAH JOHNSON" -> "Sarah Johnson").
+   - If 'country' is empty, default to "India".
+   - If 'lead_owner' is empty, default to "test@gmail.com".
+   - If 'name' is empty, add a validation error with severity 'error' to 'validationErrors'.
+
+Input Leads:
+${JSON.stringify(leadsToProcess, null, 2)}
+`;
+
+      const schemaInstruction = `{
+  "leads": [
+    {
+      "id": "string (matches input lead id)",
+      "rowIndex": 0, // integer
+      "originalRow": {}, // matches input originalRow object
+      "mappedData": {
+        "created_at": "YYYY-MM-DD HH:MM:SS",
+        "name": "string",
+        "email": "string",
+        "country_code": "string",
+        "mobile_without_country_code": "string",
+        "company": "string",
+        "city": "string",
+        "state": "string",
+        "country": "string",
+        "lead_owner": "string",
+        "crm_status": "string",
+        "crm_note": "string",
+        "data_source": "string",
+        "possession_time": "string",
+        "description": "string"
+      },
+      "validationErrors": [
+        {
+          "field": "string (field name)",
+          "message": "string (validation description)",
+          "severity": "error" // "error" or "warning"
+        }
+      ],
+      "isValid": true, // boolean (false if any "error" severity validation error exists)
+      "isSkipped": false // boolean (true if missing both email and mobile)
+    }
+  ]
+}`;
+
+      // Race the response with a 15-second timeout promise
+      const responsePromise = callGroq(clientKey.trim(), prompt, schemaInstruction);
+      const timeoutPromise = new Promise<any>((_, reject) =>
+        setTimeout(() => reject(new Error("Groq API request timed out after 15 seconds")), 15000)
+      );
+
+      const cleanedResult = await Promise.race([responsePromise, timeoutPromise]);
+      return res.json(cleanedResult);
+    } catch (error: any) {
+      console.error("Error analyzing leads with Groq. Running fallback:", error);
+      const cleanedResult = localCleanAndEnrich(leads);
+      return res.json({ ...cleanedResult, fallbackUsed: true, errorNotice: error.message || "Groq service high demand" });
+    }
+  }
+
   const ai = getGemini(clientKey);
   // Fallback if apiKey is not provided
   if (!ai) {
