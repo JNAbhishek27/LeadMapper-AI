@@ -1,0 +1,6 @@
+{
+  "name": "GrowEasy AI CRM Leads Importer",
+  "description": "Intelligently map, clean, and extract CRM leads from any CSV structure using Gemini AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
