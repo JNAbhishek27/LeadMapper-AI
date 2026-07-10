@@ -1,6 +1,6 @@
-# GrowEasy AI CRM Lead Importer
+# LeadMapper AI CRM Lead Importer
 
-Welcome to the **GrowEasy AI CRM Lead Importer**, an enterprise-grade full-stack leads ingestion engine built with **React**, **Express**, and **Gemini AI**.
+Welcome to the **LeadMapper AI CRM Lead Importer**, an enterprise-grade full-stack leads ingestion engine built with **React**, **Express**, and **Gemini AI**.
 
 Designed for seamless, robust, and zero-loss sales operations, this tool handles messy sales spreadsheet uploads, maps columns intelligently using generative AI, standardizes formatting, and isolates or validates rows before finalized sync.
 
