@@ -7,21 +7,28 @@ import { createServer as createViteServer } from "vite";
 // Load environment variables
 dotenv.config();
 
-// Ensure GEMINI_API_KEY is available
-const apiKey = process.env.GEMINI_API_KEY;
-if (!apiKey) {
-  console.warn("WARNING: GEMINI_API_KEY environment variable is not set. AI capabilities will be limited or fail.");
-}
+// Ensure GEMINI_API_KEY is available dynamically to support runtime updates in serverless environments
+let aiClient: GoogleGenAI | null = null;
+let lastUsedKey: string | undefined = undefined;
 
-// Initialize Gemini Client
-const ai = new GoogleGenAI({
-  apiKey: apiKey || "MOCK_KEY",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+function getGemini(): GoogleGenAI | null {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    return null;
+  }
+  if (!aiClient || lastUsedKey !== key) {
+    lastUsedKey = key;
+    aiClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+  return aiClient;
+}
 
 const app = express();
 const PORT = 3000;
@@ -302,7 +309,8 @@ function localCleanAndEnrich(leads: any[]): any {
 
 // API: Health check
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", aiEnabled: !!apiKey });
+  const hasKey = !!process.env.GEMINI_API_KEY;
+  res.json({ status: "ok", aiEnabled: hasKey });
 });
 
 // API: Map CSV headers to LeadMapper AI CRM fields
@@ -313,8 +321,9 @@ app.post("/api/analyze-headers", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid headers list" });
   }
 
+  const ai = getGemini();
   // Fallback if apiKey is not provided
-  if (!apiKey) {
+  if (!ai) {
     console.log("No GEMINI_API_KEY provided. Running offline header analysis fallback.");
     const mappingResult = localAnalyzeHeaders(headers, sampleRows || []);
     return res.json({ ...mappingResult, fallbackUsed: true });
@@ -416,8 +425,9 @@ app.post("/api/clean-and-enrich", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid leads array" });
   }
 
+  const ai = getGemini();
   // Fallback if apiKey is not provided
-  if (!apiKey) {
+  if (!ai) {
     console.log("No GEMINI_API_KEY provided. Running offline data cleansing fallback.");
     const cleanedResult = localCleanAndEnrich(leads);
     return res.json({ ...cleanedResult, fallbackUsed: true });
