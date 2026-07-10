@@ -343,6 +343,7 @@ export default function PreviewStep({ headers, rows, mappings, onImportFinalized
       };
       if (savedKey) {
         customHeaders["x-gemini-key"] = savedKey;
+        customHeaders["Authorization"] = `Bearer ${savedKey}`;
       }
 
       const response = await fetch("/api/clean-and-enrich", {

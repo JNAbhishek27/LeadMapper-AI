@@ -29,6 +29,7 @@ export default function MappingStep({ headers, sampleRows, fileName, onMappingCo
         };
         if (savedKey) {
           customHeaders["x-gemini-key"] = savedKey;
+          customHeaders["Authorization"] = `Bearer ${savedKey}`;
         }
 
         const response = await fetch("/api/analyze-headers", {

@@ -2,7 +2,6 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createServer as createViteServer } from "vite";
 
 // Load environment variables
 dotenv.config();
@@ -348,9 +347,28 @@ function localCleanAndEnrich(leads: any[]): any {
   return { leads: cleanedLeads };
 }
 
+function getClientKey(req: express.Request): string | undefined {
+  // 1. Check custom header
+  let key = req.headers["x-gemini-key"] as string | undefined;
+  if (key && key.trim()) return key.trim();
+
+  // 2. Check standard Authorization Bearer header
+  const auth = req.headers["authorization"] as string | undefined;
+  if (auth && auth.toLowerCase().startsWith("bearer ")) {
+    key = auth.substring(7);
+    if (key && key.trim()) return key.trim();
+  }
+
+  // 3. Check custom api key header
+  const apiKeyHeader = req.headers["x-api-key"] as string | undefined;
+  if (apiKeyHeader && apiKeyHeader.trim()) return apiKeyHeader.trim();
+
+  return undefined;
+}
+
 // API: Health check
 app.get("/api/health", (req, res) => {
-  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const clientKey = getClientKey(req);
   const hasKey = !!process.env.GEMINI_API_KEY || (!!clientKey && clientKey.trim().length > 10);
   const provider = (!!clientKey && clientKey.trim().startsWith("gsk_")) ? "Groq" : "Gemini";
   res.json({ status: "ok", aiEnabled: hasKey, provider });
@@ -364,7 +382,7 @@ app.post("/api/analyze-headers", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid headers list" });
   }
 
-  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const clientKey = getClientKey(req);
 
   // Groq integration
   if (clientKey && clientKey.trim().startsWith("gsk_")) {
@@ -529,7 +547,7 @@ app.post("/api/clean-and-enrich", async (req, res) => {
     return res.status(400).json({ error: "Missing or invalid leads array" });
   }
 
-  const clientKey = req.headers["x-gemini-key"] as string | undefined;
+  const clientKey = getClientKey(req);
 
   // Groq integration
   if (clientKey && clientKey.trim().startsWith("gsk_")) {
@@ -802,6 +820,7 @@ Return a JSON object containing the modified leads in a 'leads' array. Ensure yo
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     console.log("Starting server in DEVELOPMENT mode...");
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",

@@ -21,6 +21,7 @@ export default function Header() {
     };
     if (key) {
       headers["x-gemini-key"] = key;
+      headers["Authorization"] = `Bearer ${key}`;
     }
 
     fetch("/api/health", {
