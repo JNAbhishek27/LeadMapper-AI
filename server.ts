@@ -73,6 +73,25 @@ async function callGroq(apiKey: string, prompt: string, schemaInstruction: strin
 const app = express();
 const PORT = 3000;
 
+// Vercel Serverless Routing Fix
+app.use((req, res, next) => {
+  const originalUrl = (req.headers["x-matched-path"] as string) || (req.headers["x-forwarded-url"] as string);
+  if (originalUrl) {
+    // If the originalUrl has a query string or contains a full path, we extract the path portion
+    let cleanUrl = originalUrl;
+    if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+      try {
+        const parsed = new URL(cleanUrl);
+        cleanUrl = parsed.pathname + parsed.search;
+      } catch (e) {
+        // Fallback if parsing fails
+      }
+    }
+    req.url = cleanUrl;
+  }
+  next();
+});
+
 // Middleware
 app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: true, limit: "20mb" }));
